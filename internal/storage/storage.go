@@ -262,9 +262,11 @@ func (s *Storage) save() error {
 	accounts := make([]*models.Account, 0, len(s.accounts))
 	for _, acc := range s.accounts {
 		// Create a copy without volatile keys for persistence
-		accCopy := *acc
+		// Allocate on heap to avoid pointer-to-stack bug
+		accCopy := &models.Account{}
+		*accCopy = *acc
 		accCopy.VolatileKeys = nil // Don't persist volatile keys
-		accounts = append(accounts, &accCopy)
+		accounts = append(accounts, accCopy)
 	}
 
 	data, err := json.MarshalIndent(accounts, "", "  ")
