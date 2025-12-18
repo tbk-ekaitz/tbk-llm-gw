@@ -72,7 +72,8 @@ func GetNetworkBase(ipStr string) (string, error) {
 	}
 
 	// Apply /24 mask (255.255.255.0)
-	mask := net.CIDRMask(24, 32)
+	// Or just indiv, for the better
+	mask := net.CIDRMask(32, 32)
 	network := ip4.Mask(mask)
 
 	return network.String(), nil
