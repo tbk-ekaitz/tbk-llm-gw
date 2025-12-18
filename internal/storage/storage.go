@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -286,10 +287,9 @@ func (s *Storage) save() error {
 
 func generateID() string {
 	b := make([]byte, 16)
-	f, err := os.Open("/dev/urandom")
-	if err == nil {
-		defer f.Close()
-		f.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		// Fallback to timestamp-based ID if random generation fails
+		return fmt.Sprintf("%x", time.Now().UnixNano())
 	}
 	return fmt.Sprintf("%x", b)
 }
