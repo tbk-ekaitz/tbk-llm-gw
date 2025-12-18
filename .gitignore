@@ -1,0 +1,23 @@
+# Binaries
+bin/
+*.exe
+
+# Data directory (contains sensitive account data)
+data/
+
+# Environment files
+.env
+.env.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Go
+vendor/
