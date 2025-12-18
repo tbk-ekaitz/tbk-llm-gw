@@ -67,6 +67,11 @@ func (s *Storage) CreateAccount(networkBase, passwordHash string) (*models.Accou
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Reload to sync with external changes (admin CLI, etc.)
+	if err := s.reloadFromDisk(); err != nil {
+		return nil, fmt.Errorf("failed to sync before create: %w", err)
+	}
+
 	if _, exists := s.accounts[networkBase]; exists {
 		return nil, fmt.Errorf("account already exists for network: %s", networkBase)
 	}
@@ -94,6 +99,11 @@ func (s *Storage) CreateAccount(networkBase, passwordHash string) (*models.Accou
 func (s *Storage) SetPermanentKey(networkBase string, key models.APIKey) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Reload to sync with external changes
+	if err := s.reloadFromDisk(); err != nil {
+		return fmt.Errorf("failed to sync before update: %w", err)
+	}
 
 	account, ok := s.accounts[networkBase]
 	if !ok {
@@ -137,6 +147,11 @@ func (s *Storage) UpdateUsage(apiKey string, tokensIn, tokensOut int64, cost flo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Reload to sync with external changes
+	if err := s.reloadFromDisk(); err != nil {
+		return fmt.Errorf("failed to sync before update: %w", err)
+	}
+
 	networkBase, ok := s.apiKeys[apiKey]
 	if !ok {
 		return fmt.Errorf("API key not found")
@@ -174,6 +189,11 @@ func (s *Storage) DeleteAccount(networkBase string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Reload to sync with external changes
+	if err := s.reloadFromDisk(); err != nil {
+		return fmt.Errorf("failed to sync before delete: %w", err)
+	}
+
 	account, ok := s.accounts[networkBase]
 	if !ok {
 		return fmt.Errorf("account not found: %s", networkBase)
@@ -207,6 +227,11 @@ func (s *Storage) ListAccounts() []*models.Account {
 func (s *Storage) RevokeAPIKey(apiKey string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Reload to sync with external changes
+	if err := s.reloadFromDisk(); err != nil {
+		return fmt.Errorf("failed to sync before revoke: %w", err)
+	}
 
 	networkBase, ok := s.apiKeys[apiKey]
 	if !ok {
@@ -253,6 +278,53 @@ func (s *Storage) load() error {
 		}
 		// Clear volatile keys on load (they shouldn't be in the file, but just in case)
 		acc.VolatileKeys = []models.APIKey{}
+	}
+
+	return nil
+}
+
+// reloadFromDisk reloads persistent data from disk while preserving volatile keys
+// This ensures synchronization when external processes (admin CLI) modify the file
+func (s *Storage) reloadFromDisk() error {
+	// Backup volatile keys (they're in-memory only)
+	volatileBackup := make(map[string][]models.APIKey)
+	for network, acc := range s.accounts {
+		if len(acc.VolatileKeys) > 0 {
+			volatileBackup[network] = acc.VolatileKeys
+		}
+	}
+
+	// Clear and reload
+	s.accounts = make(map[string]*models.Account)
+	s.apiKeys = make(map[string]string)
+
+	data, err := os.ReadFile(s.filePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil // Fresh start
+		}
+		return fmt.Errorf("failed to reload accounts: %w", err)
+	}
+
+	var accounts []*models.Account
+	if err := json.Unmarshal(data, &accounts); err != nil {
+		return fmt.Errorf("failed to parse accounts file: %w", err)
+	}
+
+	for _, acc := range accounts {
+		s.accounts[acc.IPNetwork] = acc
+		if acc.PermanentKey != nil {
+			s.apiKeys[acc.PermanentKey.Key] = acc.IPNetwork
+		}
+		acc.VolatileKeys = []models.APIKey{}
+
+		// Restore volatile keys for this account
+		if vKeys, exists := volatileBackup[acc.IPNetwork]; exists {
+			acc.VolatileKeys = vKeys
+			for _, vKey := range vKeys {
+				s.apiKeys[vKey.Key] = acc.IPNetwork
+			}
+		}
 	}
 
 	return nil
