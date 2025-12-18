@@ -261,11 +261,25 @@ func (s *Storage) load() error {
 func (s *Storage) save() error {
 	accounts := make([]*models.Account, 0, len(s.accounts))
 	for _, acc := range s.accounts {
-		// Create a copy without volatile keys for persistence
-		// Allocate on heap to avoid pointer-to-stack bug
-		accCopy := &models.Account{}
-		*accCopy = *acc
-		accCopy.VolatileKeys = nil // Don't persist volatile keys
+		// Create a deep copy for persistence (avoid shared pointers)
+		accCopy := &models.Account{
+			ID:             acc.ID,
+			IPNetwork:      acc.IPNetwork,
+			PasswordHash:   acc.PasswordHash,
+			TotalSpent:     acc.TotalSpent,
+			CreatedAt:      acc.CreatedAt,
+			LastAccessedAt: acc.LastAccessedAt,
+		}
+
+		// Deep copy PermanentKey if it exists
+		if acc.PermanentKey != nil {
+			keyCopy := *acc.PermanentKey
+			accCopy.PermanentKey = &keyCopy
+		}
+
+		// Don't persist volatile keys (they're in-memory only)
+		accCopy.VolatileKeys = nil
+
 		accounts = append(accounts, accCopy)
 	}
 
