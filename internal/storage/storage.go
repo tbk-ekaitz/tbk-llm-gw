@@ -21,6 +21,18 @@ type Storage struct {
 	filePath string
 }
 
+// accountPersist is used for JSON persistence (includes PasswordHash)
+type accountPersist struct {
+	ID             string          `json:"id"`
+	IPNetwork      string          `json:"ip_network"`
+	PasswordHash   string          `json:"password_hash"` // Included for persistence
+	PermanentKey   *models.APIKey  `json:"permanent_key"`
+	VolatileKeys   []models.APIKey `json:"volatile_keys"`
+	TotalSpent     float64         `json:"total_spent"`
+	CreatedAt      time.Time       `json:"created_at"`
+	LastAccessedAt time.Time       `json:"last_accessed_at"`
+}
+
 // New creates a new storage instance
 func New(dataDir string) (*Storage, error) {
 	s := &Storage{
@@ -257,19 +269,29 @@ func (s *Storage) load() error {
 		return err
 	}
 
-	var accounts []*models.Account
-	if err := json.Unmarshal(data, &accounts); err != nil {
+	var persistAccounts []*accountPersist
+	if err := json.Unmarshal(data, &persistAccounts); err != nil {
 		return fmt.Errorf("failed to parse accounts file: %w", err)
 	}
 
-	for _, acc := range accounts {
+	for _, persist := range persistAccounts {
+		// Convert from persistence format to runtime format
+		acc := &models.Account{
+			ID:             persist.ID,
+			IPNetwork:      persist.IPNetwork,
+			PasswordHash:   persist.PasswordHash, // Restored from disk
+			PermanentKey:   persist.PermanentKey,
+			TotalSpent:     persist.TotalSpent,
+			CreatedAt:      persist.CreatedAt,
+			LastAccessedAt: persist.LastAccessedAt,
+			VolatileKeys:   []models.APIKey{}, // Always start empty (not persisted)
+		}
+
 		s.accounts[acc.IPNetwork] = acc
 		// Only index permanent keys (volatile keys are not persisted)
 		if acc.PermanentKey != nil {
 			s.apiKeys[acc.PermanentKey.Key] = acc.IPNetwork
 		}
-		// Clear volatile keys on load (they shouldn't be in the file, but just in case)
-		acc.VolatileKeys = []models.APIKey{}
 	}
 
 	return nil
@@ -298,17 +320,28 @@ func (s *Storage) reloadFromDisk() error {
 		return fmt.Errorf("failed to reload accounts: %w", err)
 	}
 
-	var accounts []*models.Account
-	if err := json.Unmarshal(data, &accounts); err != nil {
+	var persistAccounts []*accountPersist
+	if err := json.Unmarshal(data, &persistAccounts); err != nil {
 		return fmt.Errorf("failed to parse accounts file: %w", err)
 	}
 
-	for _, acc := range accounts {
+	for _, persist := range persistAccounts {
+		// Convert from persistence format to runtime format
+		acc := &models.Account{
+			ID:             persist.ID,
+			IPNetwork:      persist.IPNetwork,
+			PasswordHash:   persist.PasswordHash, // Restored from disk
+			PermanentKey:   persist.PermanentKey,
+			TotalSpent:     persist.TotalSpent,
+			CreatedAt:      persist.CreatedAt,
+			LastAccessedAt: persist.LastAccessedAt,
+			VolatileKeys:   []models.APIKey{}, // Always start empty
+		}
+
 		s.accounts[acc.IPNetwork] = acc
 		if acc.PermanentKey != nil {
 			s.apiKeys[acc.PermanentKey.Key] = acc.IPNetwork
 		}
-		acc.VolatileKeys = []models.APIKey{}
 
 		// Restore volatile keys for this account
 		if vKeys, exists := volatileBackup[acc.IPNetwork]; exists {
@@ -323,15 +356,23 @@ func (s *Storage) reloadFromDisk() error {
 }
 
 func (s *Storage) save() error {
-	accounts := make([]*models.Account, 0, len(s.accounts))
+	// Convert to persistence format (includes PasswordHash, excludes volatile keys)
+	persistAccounts := make([]*accountPersist, 0, len(s.accounts))
 	for _, acc := range s.accounts {
-		// Create a copy without volatile keys for persistence
-		accCopy := *acc
-		accCopy.VolatileKeys = nil // Don't persist volatile keys
-		accounts = append(accounts, &accCopy)
+		persist := &accountPersist{
+			ID:             acc.ID,
+			IPNetwork:      acc.IPNetwork,
+			PasswordHash:   acc.PasswordHash, // Now persisted
+			PermanentKey:   acc.PermanentKey,
+			VolatileKeys:   nil, // Never persist volatile keys
+			TotalSpent:     acc.TotalSpent,
+			CreatedAt:      acc.CreatedAt,
+			LastAccessedAt: acc.LastAccessedAt,
+		}
+		persistAccounts = append(persistAccounts, persist)
 	}
 
-	data, err := json.MarshalIndent(accounts, "", "  ")
+	data, err := json.MarshalIndent(persistAccounts, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal accounts: %w", err)
 	}
