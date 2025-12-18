@@ -43,6 +43,13 @@ func New(dataDir string) (*Storage, error) {
 	return s, nil
 }
 
+// Reload synchronizes storage with disk (useful before auth operations)
+func (s *Storage) Reload() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reloadFromDisk()
+}
+
 // GetAccount retrieves an account by network base IP
 func (s *Storage) GetAccount(networkBase string) *models.Account {
 	s.mu.RLock()
@@ -66,11 +73,6 @@ func (s *Storage) GetAccountByAPIKey(apiKey string) *models.Account {
 func (s *Storage) CreateAccount(networkBase, passwordHash string) (*models.Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	// Reload to sync with external changes (admin CLI, etc.)
-	if err := s.reloadFromDisk(); err != nil {
-		return nil, fmt.Errorf("failed to sync before create: %w", err)
-	}
 
 	if _, exists := s.accounts[networkBase]; exists {
 		return nil, fmt.Errorf("account already exists for network: %s", networkBase)
@@ -99,11 +101,6 @@ func (s *Storage) CreateAccount(networkBase, passwordHash string) (*models.Accou
 func (s *Storage) SetPermanentKey(networkBase string, key models.APIKey) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	// Reload to sync with external changes
-	if err := s.reloadFromDisk(); err != nil {
-		return fmt.Errorf("failed to sync before update: %w", err)
-	}
 
 	account, ok := s.accounts[networkBase]
 	if !ok {
@@ -146,11 +143,6 @@ func (s *Storage) AddVolatileKey(networkBase string, key models.APIKey) error {
 func (s *Storage) UpdateUsage(apiKey string, tokensIn, tokensOut int64, cost float64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	// Reload to sync with external changes
-	if err := s.reloadFromDisk(); err != nil {
-		return fmt.Errorf("failed to sync before update: %w", err)
-	}
 
 	networkBase, ok := s.apiKeys[apiKey]
 	if !ok {

@@ -14,14 +14,14 @@ import (
 
 // Handlers holds all HTTP handlers
 type Handlers struct {
-	store    *storage.Storage
+	store      *storage.Storage
 	openRouter *gateway.OpenRouterClient
 }
 
 // NewHandlers creates a new handlers instance
 func NewHandlers(store *storage.Storage, openRouter *gateway.OpenRouterClient) *Handlers {
 	return &Handlers{
-		store:    store,
+		store:      store,
 		openRouter: openRouter,
 	}
 }
@@ -61,6 +61,16 @@ func (h *Handlers) RegisterOrLogin(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error:   "failed to determine network",
+			Code:    500,
+			Details: err.Error(),
+		})
+		return
+	}
+
+	// Reload to sync with external changes (admin CLI deletions, etc.)
+	if err := h.store.Reload(); err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+			Error:   "failed to sync storage",
 			Code:    500,
 			Details: err.Error(),
 		})
@@ -117,10 +127,10 @@ func (h *Handlers) RegisterOrLogin(c *gin.Context) {
 	isVolatile := c.Request.URL.Path == "/auth/key/volatile"
 
 	key := models.APIKey{
-		Key:       apiKey,
-		Name:      req.KeyName,
+		Key:        apiKey,
+		Name:       req.KeyName,
 		IsVolatile: isVolatile,
-		CreatedAt: time.Now(),
+		CreatedAt:  time.Now(),
 	}
 
 	if isVolatile {
