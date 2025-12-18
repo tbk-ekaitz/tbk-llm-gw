@@ -20,7 +20,7 @@ type Config struct {
 func Load() *Config {
 	return &Config{
 		Port:             getEnv("PORT", "8080"),
-		AllowedNetwork:   getEnv("ALLOWED_NETWORK", "192.168.1.0/24"),
+		AllowedNetwork:   getEnv("ALLOWED_NETWORK", "0.0.0.0/0"),
 		OpenRouterAPIKey: getEnv("OPENROUTER_API_KEY", ""),
 		OpenRouterURL:    getEnv("OPENROUTER_URL", "https://openrouter.ai/api/v1"),
 		DataDir:          getEnv("DATA_DIR", "./data"),
