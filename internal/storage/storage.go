@@ -286,10 +286,10 @@ func (s *Storage) save() error {
 
 func generateID() string {
 	b := make([]byte, 16)
-	if _, err := os.ReadFile("/dev/urandom"); err == nil {
-		f, _ := os.Open("/dev/urandom")
+	f, err := os.Open("/dev/urandom")
+	if err == nil {
+		defer f.Close()
 		f.Read(b)
-		f.Close()
 	}
 	return fmt.Sprintf("%x", b)
 }
